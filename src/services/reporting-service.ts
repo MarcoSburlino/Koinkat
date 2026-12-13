@@ -98,7 +98,9 @@ export async function buildAccountOverview(
   let fallbackIdx = 0;
 
   for (const acct of accounts) {
-    const balance = dec(acct.currentBalance);
+    // A closed account counts as 0: whatever was left in it at closing
+    // stopped counting on the closing date (see `balanceFlowsSince`).
+    const balance = acct.closedAt ? new Big('0') : dec(acct.currentBalance);
 
     // Per-currency totals (original currencies, no conversion)
     if (!perCurrency[acct.currency]) perCurrency[acct.currency] = new Big('0');
@@ -705,13 +707,17 @@ export interface YearlySummaryData {
  * or out of it, and even the all-accounts view missed repayments and money
  * moved to accounts outside Koinkat.
  *
- * Only effects on `accountIds` count, so a transfer between two accounts in
+ * Only effects on `accounts` count, so a transfer between two accounts in
  * the set nets to zero (up to fees and FX), and one leaving the set counts
  * once.
+ *
+ * Closing an account is a movement too: the amount still in it at closing
+ * leaves on the closing date. `buildAccountOverview` counts a closed account
+ * as 0, and this keeps the months before the closing at its real balance.
  */
 async function balanceFlowsSince(params: {
   fromDate: string;
-  accountIds: ReadonlySet<string>;
+  accounts: readonly Account[];
   targetCurrency: string;
 }): Promise<{
   total: Big;
@@ -735,26 +741,36 @@ async function balanceFlowsSince(params: {
     [koinkatAccountId, params.fromDate],
   );
 
+  const accountIds = new Set(params.accounts.map((a) => a.id));
   const rates = await getLatestCachedRates();
   let total = new Big('0');
   const byMonth = new Map<string, Big>();
   const unconvertibleCurrencies = new Set<string>();
+  const addFlow = (month: string, delta: Big, currency: string) => {
+    const converted = tryConvert(delta, currency, params.targetCurrency, rates);
+    if (converted === null) {
+      // Same rule as the balances themselves: an unconvertible currency
+      // is left out of both, so the identity below still holds.
+      unconvertibleCurrencies.add(currency.toLowerCase());
+      return;
+    }
+    total = total.plus(converted);
+    byMonth.set(month, (byMonth.get(month) ?? new Big('0')).plus(converted));
+  };
+  for (const acct of params.accounts) {
+    // `closed_at` is UTC `YYYY-MM-DD HH:MM:SS`; its first 10 chars compare
+    // with the transaction dates.
+    if (!acct.closedAt || acct.closedAt.slice(0, 10) < params.fromDate) continue;
+    addFlow(acct.closedAt.slice(0, 7), dec(acct.currentBalance).neg(), acct.currency);
+  }
   for (const r of rows) {
     const month = r.date.slice(0, 7);
     for (const effect of balanceEffects(r)) {
-      if (!params.accountIds.has(effect.accountId)) continue;
+      if (!accountIds.has(effect.accountId)) continue;
       const currency =
         effect.accountId === r.account_id ? r.account_currency : r.dest_currency;
       if (!currency) continue;
-      const converted = tryConvert(effect.delta, currency, params.targetCurrency, rates);
-      if (converted === null) {
-        // Same rule as the balances themselves: an unconvertible currency
-        // is left out of both, so the identity below still holds.
-        unconvertibleCurrencies.add(currency.toLowerCase());
-        continue;
-      }
-      total = total.plus(converted);
-      byMonth.set(month, (byMonth.get(month) ?? new Big('0')).plus(converted));
+      addFlow(month, effect.delta, currency);
     }
   }
   return { total, byMonth, unconvertibleCurrencies };
@@ -814,7 +830,7 @@ export async function buildYearlySummary(params: {
   // a balance. Using profit made both figures drift.
   const flows = await balanceFlowsSince({
     fromDate: `${params.year}-01-01`,
-    accountIds: new Set(relevantAccounts.map((a) => a.id)),
+    accounts: relevantAccounts,
     targetCurrency: params.preferredCurrency,
   });
   const startingBalance = currentBalance.minus(flows.total);

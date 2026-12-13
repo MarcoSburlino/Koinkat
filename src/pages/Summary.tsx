@@ -121,7 +121,7 @@ export function Summary() {
   const yearOptions = years.map((y) => ({ value: String(y), label: String(y) }));
   const accountOptions = [
     { value: '', label: 'All accounts' },
-    ...accounts.map((a) => ({ value: a.id, label: `${a.name} (${a.currency})` })),
+    ...accounts.map((a) => ({ value: a.id, label: `${a.name} (${a.currency})${a.closedAt ? ' · closed' : ''}` })),
   ];
 
   const profitPositive = data ? dec(data.totals.profit).gte(0) : true;

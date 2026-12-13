@@ -493,6 +493,7 @@ function toTransactionWithJoins(row: TransactionJoinedRow): Transaction {
       currentBalance: '0',
       isPinned: false,
       isManual: true,
+      closedAt: null,
       createdAt: '',
       updatedAt: '',
     };
@@ -507,6 +508,7 @@ function toTransactionWithJoins(row: TransactionJoinedRow): Transaction {
       currentBalance: '0',
       isPinned: false,
       isManual: true,
+      closedAt: null,
       createdAt: '',
       updatedAt: '',
     };

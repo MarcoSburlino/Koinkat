@@ -25,6 +25,8 @@ const REQUIRED: Record<string, string[]> = {
 export class ReadDatabase {
   readonly #db: DatabaseSync;
   readonly workspaceId: string;
+  /** Migration v17 added `accounts.closed_at`; false on a v16 database. */
+  readonly hasClosedAccounts: boolean;
 
   constructor(path: string, workspaceId: string) {
     if (!isAbsolute(path) || !statSync(path).isFile()) throw new Error('An absolute path to an existing SQLite file is required');
@@ -36,7 +38,7 @@ export class ReadDatabase {
       const ledger = this.#db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name='_sqlx_migrations'").get();
       if (ledger) {
         const latest = this.#db.prepare('SELECT MAX(version) AS version FROM _sqlx_migrations WHERE success = 1').get();
-        if (Number(latest?.version) > 16) throw new Error('Unsupported Koinkat schema: this build supports migrations through v16');
+        if (Number(latest?.version) > 17) throw new Error('Unsupported Koinkat schema: this build supports migrations through v17');
       }
       for (const [table, required] of Object.entries(REQUIRED)) {
         const object = this.#db.prepare('SELECT type FROM sqlite_schema WHERE name = ?').get(table);
@@ -44,6 +46,7 @@ export class ReadDatabase {
         const columns = new Set(this.#db.prepare(`PRAGMA table_info(${table})`).all().map(r => r.name));
         if (required.some(c => !columns.has(c))) throw new Error(`Unsupported Koinkat schema for ${table}; expected v16-compatible columns`);
       }
+      this.hasClosedAccounts = this.#db.prepare('PRAGMA table_info(accounts)').all().some(r => r.name === 'closed_at');
       if (!this.#db.prepare('SELECT id FROM koinkat_accounts WHERE id = ?').get(workspaceId)) {
         throw new Error('Authorized workspace not found');
       }

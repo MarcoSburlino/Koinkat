@@ -946,6 +946,17 @@ withdraw it from your bank's own consent or third-party-access dashboard.
 Revoking at your bank is the one that always works, because it does not
 depend on any other service being reachable.
 
+### Closing an account
+
+When you close an account at your bank, close it in Koinkat too, with the
+archive icon on its Dashboard card. Deleting an account removes all its
+transactions; closing keeps them, so your past spending, budgets and
+reports don't change. The account leaves your accounts list, net worth
+and the account pickers, and stops syncing. If you moved the money out
+before closing, sync (or record) that transfer first: whatever balance is
+left at closing stops counting from that day. Closed accounts are under
+"Show closed accounts" on the Dashboard, where you can reopen them.
+
 ## Troubleshooting
 
 **I downloaded the installer but cannot find it.** Browsers save to the

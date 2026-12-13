@@ -16,7 +16,7 @@ npm run typecheck
 npm test
 ```
 
-`npm test` builds the server, runs decimal/domain tests against synthetic databases made from Koinkat's real schema through v16, and starts the compiled server through a real MCP stdio client. No live financial database is used.
+`npm test` builds the server, runs decimal/domain tests against synthetic databases made from Koinkat's real schema through v17, and starts the compiled server through a real MCP stdio client. No live financial database is used.
 
 ## Try it with synthetic data
 
@@ -95,7 +95,7 @@ Example: `calculate` with `{"operation":"subtract","operands":[{"value":"1000.00
 - A database path and workspace ID are mandatory. The server does not discover or open other files or workspaces.
 - Native SQLite read-only mode plus `query_only`; no migrations, bank sync, credential reads or exchange-rate downloads.
 - Reads use allowlisted columns. Bank tokens, IBANs and API configuration are omitted.
-- A v16-compatible schema is required; known newer migration versions are refused. v16 only adds Koinkat's AI-assistant tables, which the server refuses to read (chats are never exposed to a model through this server).
+- A v16- or v17-compatible schema is required; newer migration versions are refused. v16 only adds Koinkat's AI-assistant tables, which the server refuses to read (chats are never exposed to a model through this server). v17 adds `accounts.closed_at`: `list_accounts` lists closed accounts with `closedAt` and leaves them out of its totals.
 - Each tool call reads one consistent SQLite snapshot. A saved database snapshot works with the app closed; its freshness is fixed at export time.
 - For initial use, a Koinkat database snapshot can be used. Automated tests use synthetic data; user testing has also confirmed that the read/calculation tools work with an existing installation. Personal configuration and financial records are not included in the repository.
 - Search and grouping pages are limited to 200 results. Aggregation scans at most 100,000 matching records and fails rather than returning a silently truncated total. Responses larger than 200 KB fail explicitly.

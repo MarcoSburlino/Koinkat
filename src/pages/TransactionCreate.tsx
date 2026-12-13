@@ -65,7 +65,8 @@ export function TransactionCreate() {
   // ── Load accounts on mount ────────────────────────────────────────────
   useEffect(() => {
     async function load() {
-      const accts = await accountService.listAccounts();
+      // Closed accounts take no new transactions.
+      const accts = (await accountService.listAccounts()).filter((a) => !a.closedAt);
       setAccounts(accts);
 
       // Default account: pinned manual → first manual → first. Manual

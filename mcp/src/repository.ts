@@ -81,7 +81,7 @@ export class FinanceRepository {
       'SELECT MAX(last_synced_at) AS lastBankSync FROM linked_accounts WHERE koinkat_account_id = ?', [this.workspaceId],
     )[0];
     return { workspace, history, ...sync, latestRateDate: this.#rates()?.date ?? null,
-      observedAt: new Date().toISOString(), access: 'read-only', schemaCompatibility: 'Koinkat v16',
+      observedAt: new Date().toISOString(), access: 'read-only', schemaCompatibility: 'Koinkat v17',
       warning: 'Freshness describes this database file. A snapshot does not receive subsequent app changes.' };
   }
 
@@ -91,13 +91,18 @@ export class FinanceRepository {
     let total = dec('0');
     const missing = new Set<string>();
     const perCurrency: Record<string, Big> = {};
+    const closedAt = this.database.hasClosedAccounts ? 'closed_at' : 'NULL';
     const accounts = this.#bounded(this.database.select(`SELECT id, name, currency, current_balance AS balance,
-      is_manual AS isManual FROM accounts WHERE koinkat_account_id = ? ORDER BY name, id LIMIT ?`,
+      is_manual AS isManual, ${closedAt} AS closedAt FROM accounts WHERE koinkat_account_id = ? ORDER BY name, id LIMIT ?`,
     [this.workspaceId, MAX_SCAN + 1])).map(row => {
       const nativeCurrency = String(row.currency), balance = String(row.balance);
-      perCurrency[nativeCurrency] = (perCurrency[nativeCurrency] ?? dec('0')).plus(dec(balance));
       const converted = convert(balance, nativeCurrency, currency, rates);
-      if (converted === null) missing.add(nativeCurrency); else total = total.plus(converted);
+      // A closed account keeps its history but no longer counts: whatever
+      // was left in it at closing is out of the totals, as in the app.
+      if (row.closedAt === null) {
+        perCurrency[nativeCurrency] = (perCurrency[nativeCurrency] ?? dec('0')).plus(dec(balance));
+        if (converted === null) missing.add(nativeCurrency); else total = total.plus(converted);
+      }
       return { ...row, isManual: Boolean(row.isManual), convertedBalance: converted?.toFixed(2) ?? null };
     });
     return { accounts: accounts.slice(offset, offset + limit), limit, offset, totalAccounts: accounts.length,

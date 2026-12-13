@@ -500,7 +500,7 @@ export function TransactionList() {
   // Build dropdown options
   const accountOptions = [
     { value: '', label: 'All accounts' },
-    ...accounts.map((a) => ({ value: a.id, label: a.name })),
+    ...accounts.map((a) => ({ value: a.id, label: a.closedAt ? `${a.name} (closed)` : a.name })),
   ];
 
   // Group categories for the dropdown: macros first, subcategories

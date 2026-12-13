@@ -6,6 +6,23 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-13
+
+### Added
+- Close an account you no longer use (the archive icon on its Dashboard
+  card). Unlike deleting it, closing keeps every transaction, so past
+  spending, budgets and reports stay as they were. The account leaves your
+  accounts list, net worth and the account pickers; any money still in it
+  stops counting from the closing date. A bank-linked account stops
+  syncing, and when it was the only account on that bank connection,
+  Koinkat also cancels the consent at Enable Banking. Closed accounts are
+  listed under "Show closed accounts", where you can reopen them.
+
+### Changed
+- The read-only MCP server lists closed accounts with `closedAt` and
+  leaves them out of its account totals. It now supports databases through
+  migration v17.
+
 ## [2.0.0] - 2026-11-15
 
 A new look, an optional AI assistant that runs on your own computer, and

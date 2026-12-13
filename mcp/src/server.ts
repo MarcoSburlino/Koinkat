@@ -36,7 +36,7 @@ export function createServer(repository: FinanceRepository) {
   }
 
   register('get_context', 'Get authorized workspace, history range, database observation time, last bank sync and latest cached rate date.', empty, () => repository.getContext());
-  register('list_accounts', 'List account balances in native and preferred currency. Missing conversions are excluded and flagged; totals span all accounts.', z.object(pageShape).strict(), args => repository.listAccounts(args.limit, args.offset));
+  register('list_accounts', 'List account balances in native and preferred currency. Missing conversions are excluded and flagged; totals span all open accounts. Closed accounts (closedAt set) are listed with the balance left at closing but excluded from totals.', z.object(pageShape).strict(), args => repository.listAccounts(args.limit, args.offset));
   register('list_categories', 'List the category hierarchy and IDs for transaction filters.', z.object(pageShape).strict(), args => repository.listCategories(args.limit, args.offset));
   register('search_transactions', 'Search existing transactions, including pending rows, transfers and repayments unless filtered. Amount bounds use original row currency. Pages are not totals.', searchSchema, args => repository.searchTransactions(args));
   register('get_transaction', 'Read one transaction and its existing related fees, repayments, transfer partner and external reimbursements; related lists are capped at 200.', z.object({ transactionId: id }).strict(), args => repository.getTransaction(args.transactionId));

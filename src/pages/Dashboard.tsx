@@ -18,6 +18,8 @@ import {
   X,
   TrendingUp,
   TrendingDown,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import { categoricalColor } from '../lib/chart-style';
 import { NetWorthCard } from '../components/dashboard/NetWorthCard';
@@ -61,6 +63,13 @@ export function Dashboard() {
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [closeTarget, setCloseTarget] = useState<Account | null>(null);
+  const [closingAccount, setClosingAccount] = useState(false);
+  const [closeError, setCloseError] = useState<string | null>(null);
+  // Shown after a close whose bank consent could not be revoked: the
+  // account is closed, but the consent at the bank may still be live.
+  const [closeNotice, setCloseNotice] = useState<string | null>(null);
+  const [showClosed, setShowClosed] = useState(false);
   const [openSplits, setOpenSplits] = useState<OpenSplitsSummary>({
     count: 0,
     uncoveredByCurrency: {},
@@ -98,6 +107,11 @@ export function Dashboard() {
   const activeKoinkatAccount = useKoinkatAccountStore((s) => s.activeKoinkatAccount);
   const navigate = useNavigate();
 
+  // Closed accounts keep their history (the balance trend still needs
+  // them) but leave the cards, net worth and pickers.
+  const openAccounts = accounts.filter((a) => !a.closedAt);
+  const closedAccounts = accounts.filter((a) => a.closedAt);
+
   const connectionType = activeKoinkatAccount?.connectionType;
   const isBankDriven = connectionType === 'sandbox' || connectionType === 'linked';
 
@@ -119,8 +133,9 @@ export function Dashboard() {
   const load = useCallback(async () => {
     const list = await accountService.listAccounts();
     setAccounts(list);
-    if (list.length > 0) {
-      let ov = await buildAccountOverview(list, settings.preferredCurrency);
+    const open = list.filter((a) => !a.closedAt);
+    if (open.length > 0) {
+      let ov = await buildAccountOverview(open, settings.preferredCurrency);
       // If some balances couldn't be converted, the rate cache is likely
       // empty/stale. Try once per mount to fetch today's rates, then rebuild
       // so the dashboard self-heals without a manual click.
@@ -129,7 +144,7 @@ export function Dashboard() {
         const ok = await ensureTodayRates();
         setFxError(ok ? null : FX_UNAVAILABLE_MSG);
         if (ok) {
-          ov = await buildAccountOverview(list, settings.preferredCurrency);
+          ov = await buildAccountOverview(open, settings.preferredCurrency);
         }
       }
       setOverview(ov);
@@ -225,6 +240,38 @@ export function Dashboard() {
       );
     } finally {
       setDeletingAccount(false);
+    }
+  }
+
+  async function handleClose() {
+    if (!closeTarget || closingAccount) return;
+    setClosingAccount(true);
+    setCloseError(null);
+    try {
+      const result = await accountService.closeAccount(closeTarget.id);
+      setCloseNotice(
+        result.sessionRevoked
+          ? null
+          : `${closeTarget.name} is closed, but Koinkat couldn't cancel its bank consent at Enable Banking (${result.revocationError ?? 'unknown error'}). The consent ends by itself when it expires, or you can revoke it from your bank.`,
+      );
+      setCloseTarget(null);
+      await load();
+      await loadConnections();
+    } catch (err) {
+      setCloseError(
+        err instanceof Error ? err.message : 'Failed to close account',
+      );
+    } finally {
+      setClosingAccount(false);
+    }
+  }
+
+  async function handleReopen(account: Account) {
+    try {
+      await accountService.reopenAccount(account.id);
+      await load();
+    } catch (err) {
+      console.error('Failed to reopen account:', err);
     }
   }
 
@@ -608,7 +655,7 @@ export function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-[5fr_7fr] gap-4 mb-4 lg:items-stretch">
         <NetWorthCard
           overview={overview}
-          accountCount={accounts.length}
+          accountCount={openAccounts.length}
           pendingCount={pendingCount}
           decimalSeparator={settings.decimalSeparator}
         />
@@ -690,7 +737,39 @@ export function Dashboard() {
         </div>
       </div>
 
-      {accounts.length === 0 ? (
+      {closeNotice && (
+        <div
+          className="flex items-start gap-3 rounded-lg px-4 py-3 mb-4"
+          style={{
+            backgroundColor:
+              'color-mix(in srgb, var(--warning) 12%, var(--surface))',
+            border:
+              '1px solid color-mix(in srgb, var(--warning) 35%, var(--border))',
+          }}
+        >
+          <TriangleAlert
+            size={20}
+            strokeWidth={1.75}
+            style={{ color: 'var(--warning)', flexShrink: 0, marginTop: 2 }}
+          />
+          <p
+            className="flex-1 min-w-0 break-words"
+            style={{ color: 'var(--text-secondary)', fontSize: 'var(--fs-body-sm)' }}
+          >
+            {closeNotice}
+          </p>
+          <button
+            onClick={() => setCloseNotice(null)}
+            className="cursor-pointer p-1 rounded shrink-0"
+            aria-label="Dismiss"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {openAccounts.length === 0 ? (
         <Card>
           <div className="text-center py-10 flex flex-col items-center gap-3">
             <div
@@ -708,13 +787,15 @@ export function Dashboard() {
                 fontSize: 'var(--fs-body-sm)',
               }}
             >
-              No accounts yet. Create your first account to get started.
+              {closedAccounts.length > 0
+                ? 'No open accounts. Create one, or reopen a closed account below.'
+                : 'No accounts yet. Create your first account to get started.'}
             </p>
           </div>
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {accounts.map((account) => {
+          {openAccounts.map((account) => {
             const stripeColor = account.isPinned
               ? 'var(--accent)'
               : account.color || 'var(--border-strong)';
@@ -817,8 +898,17 @@ export function Dashboard() {
                       <Pencil size={14} /> Edit
                     </Link>
                     <button
-                      onClick={() => setDeleteTarget(account)}
+                      onClick={() => setCloseTarget(account)}
                       className="kk-icon-btn ml-auto"
+                      aria-label={`Close ${account.name}`}
+                      title="Close account (keeps its transactions)"
+                      disabled={isSyncing}
+                    >
+                      <Archive size={14} />
+                    </button>
+                    <button
+                      onClick={() => setDeleteTarget(account)}
+                      className="kk-icon-btn"
                       data-tone="danger"
                       aria-label={`Delete ${account.name}`}
                       title="Delete account"
@@ -832,6 +922,128 @@ export function Dashboard() {
           })}
         </div>
       )}
+
+      {/* Closed accounts - kept for their history, out of net worth. */}
+      {closedAccounts.length > 0 && (
+        <div className="mt-6">
+          <button
+            onClick={() => setShowClosed((v) => !v)}
+            className="cursor-pointer mb-3"
+            aria-expanded={showClosed}
+            style={{
+              color: 'var(--text-secondary)',
+              fontSize: 'var(--fs-body-sm)',
+              fontWeight: 'var(--fw-medium)',
+            }}
+          >
+            {showClosed ? 'Hide' : 'Show'} closed accounts ({closedAccounts.length})
+          </button>
+          {showClosed && (
+            <Card>
+              <ul className="flex flex-col">
+                {closedAccounts.map((account, i) => (
+                  <li
+                    key={account.id}
+                    className="flex flex-wrap items-center gap-3 py-2"
+                    style={i > 0 ? { borderTop: '1px solid var(--border)' } : undefined}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <p
+                        className="truncate"
+                        style={{ color: 'var(--text)', fontSize: 'var(--fs-body-sm)' }}
+                      >
+                        {account.name}
+                      </p>
+                      <p style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-caption)' }}>
+                        Closed {formatClosedDate(account.closedAt)}
+                        {!dec(account.currentBalance).eq(0) && (
+                          <>
+                            {' · '}
+                            <span data-privacy-field>
+                              {formatAmount(account.currentBalance, settings.decimalSeparator)}{' '}
+                              {account.currency}
+                            </span>{' '}
+                            left at closing, not counted
+                          </>
+                        )}
+                      </p>
+                    </div>
+                    <Link to={`/transactions?account=${account.id}`} className="kk-text-action">
+                      <List size={14} /> Transactions
+                    </Link>
+                    <button
+                      onClick={() => handleReopen(account)}
+                      className="kk-text-action"
+                    >
+                      <ArchiveRestore size={14} /> Reopen
+                    </button>
+                    <button
+                      onClick={() => setDeleteTarget(account)}
+                      className="kk-icon-btn"
+                      data-tone="danger"
+                      aria-label={`Delete ${account.name}`}
+                      title="Delete account"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* Close Confirmation Modal */}
+      <Modal
+        open={closeTarget !== null}
+        onClose={() => { setCloseTarget(null); setCloseError(null); }}
+        title="Close account?"
+      >
+        <div className="text-sm mb-4 flex flex-col gap-2" style={{ color: 'var(--text-muted)' }}>
+          <p>
+            <strong style={{ color: 'var(--text)' }}>{closeTarget?.name}</strong>{' '}
+            leaves your accounts and net worth. All its transactions are
+            kept, so your spending, budgets and reports stay as they are.
+          </p>
+          {closeTarget && !dec(closeTarget.currentBalance).eq(0) && (
+            <p>
+              It still shows{' '}
+              <strong style={{ color: 'var(--text)' }} data-privacy-field>
+                {formatAmount(closeTarget.currentBalance, settings.decimalSeparator)}{' '}
+                {closeTarget.currency}
+              </strong>
+              . From today that amount stops counting in your net worth. If
+              you moved it to another account, record or sync that transfer
+              first.
+            </p>
+          )}
+          {closeTarget && !closeTarget.isManual && (
+            <p>
+              Its bank link is removed and syncing stops. If no other account
+              uses the same bank connection, Koinkat also cancels the consent
+              at Enable Banking.
+            </p>
+          )}
+          <p>You can reopen it later from Closed accounts.</p>
+        </div>
+        {closeError && (
+          <p className="text-sm mb-4" style={{ color: 'var(--danger)' }}>
+            {closeError}
+          </p>
+        )}
+        <div className="flex justify-end gap-3">
+          <Button
+            variant="ghost"
+            onClick={() => { setCloseTarget(null); setCloseError(null); }}
+          >
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={handleClose} disabled={closingAccount || isSyncing}>
+            {closingAccount ? 'Closing...' : 'Close account'}
+          </Button>
+        </div>
+      </Modal>
 
       {/* Delete Confirmation Modal */}
       <Modal
@@ -867,6 +1079,15 @@ export function Dashboard() {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────
+
+/** `closed_at` is UTC `YYYY-MM-DD HH:MM:SS`; show it as a local date. */
+function formatClosedDate(closedAt: string | null): string {
+  if (!closedAt) return '';
+  const d = new Date(`${closedAt.replace(' ', 'T')}Z`);
+  return Number.isNaN(d.getTime())
+    ? closedAt.slice(0, 10)
+    : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 /**
  * Short relative-time formatter for the "synced X ago" pill. Intentionally
