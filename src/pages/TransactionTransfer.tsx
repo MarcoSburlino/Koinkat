@@ -37,7 +37,9 @@ export function TransactionTransfer() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    accountService.listAccounts().then((list) => {
+    accountService.listAccounts().then((all) => {
+      // Closed accounts take no new money in or out.
+      const list = all.filter((a) => !a.closedAt);
       setAccounts(list);
       if (list.length > 0) {
         // Shared rule with TransactionCreate: pinned manual → first manual

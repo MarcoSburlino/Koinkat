@@ -251,7 +251,16 @@ export function TransactionEdit() {
     );
   }
 
-  const accountOptions = accounts.map((a) => ({
+  // Closed accounts are offered only when this transaction already uses
+  // them, so a closed account can't receive a moved transaction.
+  const accountOptions = accounts
+    .filter(
+      (a) =>
+        !a.closedAt ||
+        a.id === transaction?.accountId ||
+        a.id === transaction?.destinationAccountId,
+    )
+    .map((a) => ({
     value: a.id,
     label: `${a.name} (${a.currency})`,
   }));

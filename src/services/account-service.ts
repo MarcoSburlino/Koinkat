@@ -2,9 +2,13 @@ import { getDb, withTransaction } from '../db/database';
 import { qCent, dec } from '../domain/money';
 import { DEFAULT_COLOR } from '../domain/colors';
 import { isSupportedCurrency } from '../domain/currencies';
-import { requireActiveKoinkatAccountId } from '../lib/active-koinkat-account';
+import {
+  captureWorkspace,
+  requireActiveKoinkatAccountId,
+} from '../lib/active-koinkat-account';
 import { purgeAccountTransactions } from './transaction-service';
-import type { Account, AccountRow } from '../types/models';
+import * as ebService from './enable-banking-service';
+import type { Account, AccountRow, BankConnectionRow } from '../types/models';
 import { toAccount } from '../types/models';
 
 export async function createAccount(params: {
@@ -116,6 +120,118 @@ export async function deleteAccount(id: string): Promise<boolean> {
     );
     return result.rowsAffected > 0;
   });
+}
+
+export interface CloseAccountResult {
+  /**
+   * Whether the bank consent behind this account is known to be gone: it
+   * was revoked now, or there was none to revoke (manual account, a
+   * connection still serving other accounts, a demo connection, or EB
+   * already returned 404). `false` means revocation failed: the account is
+   * closed anyway, but the consent at the bank may still be live.
+   */
+  sessionRevoked: boolean;
+  /** Why revocation failed. Set only when `sessionRevoked` is false. */
+  revocationError?: string;
+}
+
+/**
+ * Close an account: keep every transaction, stop treating it as a live
+ * account. Unlike `deleteAccount`, nothing is purged and no balance is
+ * touched, so past spending, budgets and reports stay as they were.
+ *
+ * - The account leaves the dashboard, net worth and the account pickers.
+ *   Any money still in it stops counting from the closing date
+ *   (`buildAccountOverview`, `balanceFlowsSince` in reporting-service).
+ * - A bank link is removed, so sync stops. When the account was the only
+ *   one on its connection, the consent is revoked at Enable Banking and the
+ *   connection is deleted, the same as `disconnectBank`.
+ * - The account becomes manual and is unpinned.
+ *
+ * Closing an already closed account is a no-op.
+ */
+export async function closeAccount(id: string): Promise<CloseAccountResult> {
+  const ws = captureWorkspace();
+  const db = await getDb();
+  const rows = await db.select<AccountRow[]>(
+    'SELECT * FROM accounts WHERE id = ? AND koinkat_account_id = ?',
+    [id, ws.id],
+  );
+  if (rows.length === 0) throw new Error('Account not found');
+  if (rows[0].closed_at) return { sessionRevoked: true };
+
+  // Connections that serve ONLY this account lose their last account, so
+  // their consent is revoked and the row removed. A connection that also
+  // serves other accounts (one login, several bank accounts) keeps syncing
+  // those; only this account's link goes.
+  const emptied = await db.select<BankConnectionRow[]>(
+    `SELECT DISTINCT bc.* FROM bank_connections bc
+       JOIN linked_accounts la ON la.bank_connection_id = bc.id
+      WHERE la.account_id = ? AND bc.koinkat_account_id = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM linked_accounts other
+           WHERE other.bank_connection_id = bc.id AND other.account_id != ?
+        )`,
+    [id, ws.id, id],
+  );
+
+  // Revocation is best-effort, as in `disconnectBank`: the user asked to
+  // close the account, so it closes either way, but a failure is reported.
+  let sessionRevoked = true;
+  let revocationError: string | undefined;
+  for (const conn of emptied) {
+    if (!conn.session_id || conn.is_demo) continue;
+    try {
+      await ebService.deleteSession(conn.session_id);
+    } catch (err) {
+      sessionRevoked = false;
+      revocationError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  ws.assertUnchanged();
+  await withTransaction(async (tx) => {
+    await tx.execute(
+      'DELETE FROM linked_accounts WHERE account_id = ? AND koinkat_account_id = ?',
+      [id, ws.id],
+    );
+    for (const conn of emptied) {
+      // Re-checked inside the transaction: a link added since the read
+      // above keeps the connection alive.
+      await tx.execute(
+        `DELETE FROM bank_connections
+          WHERE id = ? AND koinkat_account_id = ?
+            AND NOT EXISTS (SELECT 1 FROM linked_accounts WHERE bank_connection_id = ?)`,
+        [conn.id, ws.id, conn.id],
+      );
+    }
+    await tx.execute(
+      `UPDATE accounts
+          SET closed_at = datetime('now'), is_manual = 1, is_pinned = 0,
+              updated_at = datetime('now')
+        WHERE id = ? AND koinkat_account_id = ? AND closed_at IS NULL`,
+      [id, ws.id],
+    );
+  });
+
+  return sessionRevoked
+    ? { sessionRevoked: true }
+    : { sessionRevoked: false, revocationError };
+}
+
+/**
+ * Reopen a closed account. It comes back as a manual account with the
+ * balance it had at closing; the bank link removed at closing is not
+ * restored.
+ */
+export async function reopenAccount(id: string): Promise<void> {
+  const koinkatAccountId = requireActiveKoinkatAccountId();
+  const db = await getDb();
+  await db.execute(
+    `UPDATE accounts SET closed_at = NULL, updated_at = datetime('now')
+      WHERE id = ? AND koinkat_account_id = ?`,
+    [id, koinkatAccountId],
+  );
 }
 
 export async function pinAccount(id: string): Promise<void> {

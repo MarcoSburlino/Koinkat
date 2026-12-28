@@ -470,8 +470,8 @@ SOFTWARE.
 
 Applies to:
 
-- `react-router-dom@7.18.2` (Remix Software) - https://github.com/remix-run/react-router
-- `react-router@7.18.2` (Remix Software) - https://github.com/remix-run/react-router
+- `react-router-dom@7.18.8` (Remix Software) - https://github.com/remix-run/react-router
+- `react-router@7.18.8` (Remix Software) - https://github.com/remix-run/react-router
 
 <details>
 <summary>Licence text</summary>
@@ -1542,7 +1542,7 @@ SOFTWARE.
 
 Applies to:
 
-- `set-cookie-parser@2.7.2` (Nathan Friedly) - https://github.com/nfriedly/set-cookie-parser
+- `set-cookie-parser@2.7.3` (Nathan Friedly) - https://github.com/nfriedly/set-cookie-parser
 
 <details>
 <summary>Licence text</summary>
@@ -6859,7 +6859,7 @@ limitations under the License.
 
 Applies to:
 
-- `cookie` 0.18.1 - https://github.com/SergioBenitez/cookie-rs
+- `cookie` 0.18.4 - https://github.com/SergioBenitez/cookie-rs
 
 <details>
 <summary>Licence text</summary>
@@ -8413,7 +8413,7 @@ Applies to:
 - `find-msvc-tools` 0.1.9 - https://github.com/rust-lang/cc-rs
 - `flate2` 1.1.9 - https://github.com/rust-lang/flate2-rs
 - `fnv` 1.0.7 - https://github.com/servo/rust-fnv
-- `form_urlencoded` 1.2.2 - https://github.com/servo/rust-url
+- `form_urlencoded` 1.2.3 - https://github.com/servo/rust-url
 - `futures-lite` 2.6.1 - https://github.com/smol-rs/futures-lite
 - `glob` 0.3.3 - https://github.com/rust-lang/glob
 - `hashbrown` 0.12.3 - https://github.com/rust-lang/hashbrown
@@ -8475,7 +8475,7 @@ Applies to:
 - `tendril` 0.5.0 - https://github.com/servo/html5ever
 - `toml_datetime` 0.6.3 - https://github.com/toml-rs/toml
 - `unicode-segmentation` 1.13.3 - https://github.com/unicode-rs/unicode-segmentation
-- `url` 2.5.8 - https://github.com/servo/rust-url
+- `url` 2.5.9 - https://github.com/servo/rust-url
 - `uuid` 1.23.4 - https://github.com/uuid-rs/uuid
 - `version_check` 0.9.5 - https://github.com/SergioBenitez/version_check
 - `web_atoms` 0.2.5 - https://github.com/servo/html5ever
@@ -11725,7 +11725,7 @@ Applies to:
 - `serde_core` 1.0.229 - https://github.com/serde-rs/serde
 - `serde_derive` 1.0.229 - https://github.com/serde-rs/serde
 - `serde_derive_internals` 0.29.1 - https://github.com/serde-rs/serde
-- `serde_json` 1.0.151 - https://github.com/serde-rs/json
+- `serde_json` 1.0.157 - https://github.com/serde-rs/json
 - `serde_repr` 0.1.20 - https://github.com/dtolnay/serde-repr
 - `serde_urlencoded` 0.7.1 - https://github.com/nox/serde_urlencoded
 - `shlex` 2.0.1 - https://github.com/comex/rust-shlex

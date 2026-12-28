@@ -6,6 +6,38 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-28
+
+### Fixed
+- Transactions that a bank lists late are no longer missed. Some banks add
+  the money to your balance at once but list the transaction days later with
+  an earlier booking date, for example over a public holiday. A sync now looks
+  14 days behind the previous one instead of 1. Transactions you already have
+  are recognised and skipped. If you deleted an imported transaction from the
+  last 14 days, the next sync can bring it back.
+
+### Security
+- Updated bundled libraries with published advisories: React Router 7.18.8,
+  hono 4.13.28, cross-spawn 7.1.2, serde_json 1.0.157, url 2.5.9 and
+  cookie 0.18.4.
+
+## [2.1.0] - 2026-12-13
+
+### Added
+- Close an account you no longer use (the archive icon on its Dashboard
+  card). Unlike deleting it, closing keeps every transaction, so past
+  spending, budgets and reports stay as they were. The account leaves your
+  accounts list, net worth and the account pickers; any money still in it
+  stops counting from the closing date. A bank-linked account stops
+  syncing, and when it was the only account on that bank connection,
+  Koinkat also cancels the consent at Enable Banking. Closed accounts are
+  listed under "Show closed accounts", where you can reopen them.
+
+### Changed
+- The read-only MCP server lists closed accounts with `closedAt` and
+  leaves them out of its account totals. It now supports databases through
+  migration v17.
+
 ## [2.0.0] - 2026-11-15
 
 A new look, an optional AI assistant that runs on your own computer, and

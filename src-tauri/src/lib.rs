@@ -116,6 +116,12 @@ pub fn run() {
             sql: include_str!("../../src/db/migration-v16.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 17,
+            description: "Closed accounts",
+            sql: include_str!("../../src/db/migration-v17.sql"),
+            kind: MigrationKind::Up,
+        },
     ];
 
     let mut builder = tauri::Builder::default();

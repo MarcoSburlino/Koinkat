@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixture } from './fixtures.js';
 import { ReadDatabase } from '../src/database.js';
+import { FinanceRepository } from '../src/repository.js';
 
 test('summaries apply split net, signed over-repayments, pending/repayment/transfer exclusions and currency conversion', t => {
   const f = fixture(); t.after(() => f.close());
@@ -134,11 +135,34 @@ test('assistant chats are never readable through the repository', t => {
   }
 });
 
+test('closed accounts are listed but left out of the totals', t => {
+  const f = fixture(); t.after(() => f.close());
+  f.db.exec(`INSERT INTO accounts (id, koinkat_account_id, name, currency, current_balance, closed_at)
+    VALUES ('closed', 'demo', 'closed', 'EUR', '300.00', '2026-11-20 10:00:00')`);
+  const accounts = f.repository.listAccounts(50);
+  assert.equal(accounts.total, '1112.00');
+  assert.equal(accounts.totalAccounts, 5);
+  const rows = accounts.accounts as unknown as Array<Record<string, unknown>>;
+  const closed = rows.find(a => a.id === 'closed')!;
+  assert.equal(closed.closedAt, '2026-11-20 10:00:00');
+  assert.equal(closed.balance, '300.00');
+  assert.equal(rows.find(a => a.id === 'eur')!.closedAt, null);
+});
+
+test('a v16 database without closed accounts still reads', t => {
+  const f = fixture(); t.after(() => f.close());
+  f.db.exec('ALTER TABLE accounts DROP COLUMN closed_at; DELETE FROM _sqlx_migrations; INSERT INTO _sqlx_migrations VALUES (16, 1)');
+  const read = new ReadDatabase(f.path, 'demo');
+  t.after(() => read.close());
+  assert.equal(read.hasClosedAccounts, false);
+  assert.equal(new FinanceRepository(read).listAccounts(50).total, '1112.00');
+});
+
 test('unsupported future schemas and non-table replacements are rejected without migrations', t => {
   const f = fixture(); t.after(() => f.close());
-  f.db.exec('INSERT INTO _sqlx_migrations VALUES (17, 1)');
-  assert.throws(() => new ReadDatabase(f.path, 'demo'), /through v16/);
-  f.db.exec('DELETE FROM _sqlx_migrations WHERE version=17');
+  f.db.exec('INSERT INTO _sqlx_migrations VALUES (18, 1)');
+  assert.throws(() => new ReadDatabase(f.path, 'demo'), /through v17/);
+  f.db.exec('DELETE FROM _sqlx_migrations WHERE version=18');
   f.db.exec('ALTER TABLE exchange_rates RENAME TO saved_rates; CREATE VIEW exchange_rates AS SELECT rate_date, rates_json FROM saved_rates');
   assert.throws(() => new ReadDatabase(f.path, 'demo'), /missing table exchange_rates/);
 });

@@ -64,6 +64,12 @@ export interface Account {
   currentBalance: string;
   isPinned: boolean;
   isManual: boolean;
+  /**
+   * When the account was closed (UTC `YYYY-MM-DD HH:MM:SS`), or null while
+   * open. A closed account keeps its transactions but leaves the
+   * dashboard, net worth and the account pickers (migration v17).
+   */
+  closedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -390,6 +396,8 @@ export interface AccountRow {
   current_balance: string;
   is_pinned: number;
   is_manual: number;
+  /** Added in migration v17; absent (undefined) on rows read before it. */
+  closed_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -636,6 +644,7 @@ export function toAccount(row: AccountRow): Account {
     currentBalance: row.current_balance,
     isPinned: row.is_pinned === 1,
     isManual: row.is_manual === 1,
+    closedAt: row.closed_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

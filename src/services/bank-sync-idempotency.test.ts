@@ -15,6 +15,7 @@
  *      rows created by any other path.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { format, subDays } from 'date-fns';
 import { createTestDb, type Harness } from '../test/sqlite-harness';
 
 const WS = 'ws-1';
@@ -75,12 +76,13 @@ function entry(opts: {
   txnId?: string;
   date?: string;
   merchant?: string;
+  direction?: 'CRDT' | 'DBIT';
 }): EBTxn {
   return {
     status: opts.status,
     entryReference: opts.ref,
     transactionId: opts.txnId,
-    creditDebitIndicator: 'DBIT',
+    creditDebitIndicator: opts.direction ?? 'DBIT',
     amount: opts.amount,
     currency: 'EUR',
     bookingDate: opts.date ?? '2026-03-10',
@@ -234,6 +236,56 @@ describe('repeated syncs do not duplicate rows', () => {
     ]);
     await syncTransactions(LINKED, { ignoreFloor: true });
     expect(await allRows()).toHaveLength(3);
+  });
+});
+
+describe('entries the bank lists late', () => {
+  const daysAgo = (n: number) => format(subDays(new Date(), n), 'yyyy-MM-dd');
+
+  /** A bank that honours `date_from`, unlike scriptSync. */
+  function scriptBank(ledger: EBTxn[]) {
+    getTransactions.mockImplementation(
+      async (
+        _uid: string,
+        options?: { transactionStatus?: 'booked' | 'pending'; dateFrom?: string },
+      ) => ({
+        transactions:
+          options?.transactionStatus === 'pending'
+            ? []
+            : ledger.filter((t) => t.bookingDate >= (options?.dateFrom ?? '')),
+        continuationKey: undefined,
+      }),
+    );
+  }
+
+  it('imports a backdated income that was missing from earlier syncs, once', async () => {
+    const card = entry({ status: 'BOOK', amount: '34.50', ref: 'CARD', date: daysAgo(0) });
+    const income = entry({
+      status: 'BOOK',
+      amount: '100.00',
+      ref: 'LATE-INCOME',
+      date: daysAgo(4),
+      direction: 'CRDT',
+    });
+
+    // The money is already in the balance, but the bank lists only the card.
+    scriptBank([card]);
+    await syncTransactions(LINKED);
+    expect(await allRows()).toHaveLength(1);
+
+    // Now it lists the income too, booked four days before the last sync.
+    scriptBank([card, income]);
+    await syncTransactions(LINKED);
+    await syncTransactions(LINKED);
+
+    const rows = await db.select<{ type: string; amount: string }[]>(
+      'SELECT type, amount FROM transactions ORDER BY amount',
+      [],
+    );
+    expect(rows).toEqual([
+      { type: 'income', amount: '100.00' },
+      { type: 'expense', amount: '34.50' },
+    ]);
   });
 });
 

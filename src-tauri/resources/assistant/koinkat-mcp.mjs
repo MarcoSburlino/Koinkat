@@ -28652,6 +28652,8 @@ var REQUIRED = {
 var ReadDatabase = class {
   #db;
   workspaceId;
+  /** Migration v17 added `accounts.closed_at`; false on a v16 database. */
+  hasClosedAccounts;
   constructor(path, workspaceId) {
     if (!isAbsolute(path) || !statSync(path).isFile()) throw new Error("An absolute path to an existing SQLite file is required");
     if (!workspaceId || workspaceId.length > 200) throw new Error("An explicit workspace ID is required");
@@ -28662,7 +28664,7 @@ var ReadDatabase = class {
       const ledger = this.#db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name='_sqlx_migrations'").get();
       if (ledger) {
         const latest = this.#db.prepare("SELECT MAX(version) AS version FROM _sqlx_migrations WHERE success = 1").get();
-        if (Number(latest?.version) > 16) throw new Error("Unsupported Koinkat schema: this build supports migrations through v16");
+        if (Number(latest?.version) > 17) throw new Error("Unsupported Koinkat schema: this build supports migrations through v17");
       }
       for (const [table, required2] of Object.entries(REQUIRED)) {
         const object3 = this.#db.prepare("SELECT type FROM sqlite_schema WHERE name = ?").get(table);
@@ -28670,6 +28672,7 @@ var ReadDatabase = class {
         const columns = new Set(this.#db.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name));
         if (required2.some((c) => !columns.has(c))) throw new Error(`Unsupported Koinkat schema for ${table}; expected v16-compatible columns`);
       }
+      this.hasClosedAccounts = this.#db.prepare("PRAGMA table_info(accounts)").all().some((r) => r.name === "closed_at");
       if (!this.#db.prepare("SELECT id FROM koinkat_accounts WHERE id = ?").get(workspaceId)) {
         throw new Error("Authorized workspace not found");
       }
@@ -29379,7 +29382,7 @@ var FinanceRepository = class {
       latestRateDate: this.#rates()?.date ?? null,
       observedAt: (/* @__PURE__ */ new Date()).toISOString(),
       access: "read-only",
-      schemaCompatibility: "Koinkat v16",
+      schemaCompatibility: "Koinkat v17",
       warning: "Freshness describes this database file. A snapshot does not receive subsequent app changes."
     };
   }
@@ -29389,16 +29392,19 @@ var FinanceRepository = class {
     let total = dec("0");
     const missing = /* @__PURE__ */ new Set();
     const perCurrency = {};
+    const closedAt = this.database.hasClosedAccounts ? "closed_at" : "NULL";
     const accounts = this.#bounded(this.database.select(
       `SELECT id, name, currency, current_balance AS balance,
-      is_manual AS isManual FROM accounts WHERE koinkat_account_id = ? ORDER BY name, id LIMIT ?`,
+      is_manual AS isManual, ${closedAt} AS closedAt FROM accounts WHERE koinkat_account_id = ? ORDER BY name, id LIMIT ?`,
       [this.workspaceId, MAX_SCAN + 1]
     )).map((row) => {
       const nativeCurrency = String(row.currency), balance = String(row.balance);
-      perCurrency[nativeCurrency] = (perCurrency[nativeCurrency] ?? dec("0")).plus(dec(balance));
       const converted = convert(balance, nativeCurrency, currency2, rates);
-      if (converted === null) missing.add(nativeCurrency);
-      else total = total.plus(converted);
+      if (row.closedAt === null) {
+        perCurrency[nativeCurrency] = (perCurrency[nativeCurrency] ?? dec("0")).plus(dec(balance));
+        if (converted === null) missing.add(nativeCurrency);
+        else total = total.plus(converted);
+      }
       return { ...row, isManual: Boolean(row.isManual), convertedBalance: converted?.toFixed(2) ?? null };
     });
     return {
@@ -37740,7 +37746,7 @@ function createServer(repository) {
     });
   }
   register("get_context", "Get authorized workspace, history range, database observation time, last bank sync and latest cached rate date.", empty, () => repository.getContext());
-  register("list_accounts", "List account balances in native and preferred currency. Missing conversions are excluded and flagged; totals span all accounts.", external_exports.object(pageShape).strict(), (args) => repository.listAccounts(args.limit, args.offset));
+  register("list_accounts", "List account balances in native and preferred currency. Missing conversions are excluded and flagged; totals span all open accounts. Closed accounts (closedAt set) are listed with the balance left at closing but excluded from totals.", external_exports.object(pageShape).strict(), (args) => repository.listAccounts(args.limit, args.offset));
   register("list_categories", "List the category hierarchy and IDs for transaction filters.", external_exports.object(pageShape).strict(), (args) => repository.listCategories(args.limit, args.offset));
   register("search_transactions", "Search existing transactions, including pending rows, transfers and repayments unless filtered. Amount bounds use original row currency. Pages are not totals.", searchSchema, (args) => repository.searchTransactions(args));
   register("get_transaction", "Read one transaction and its existing related fees, repayments, transfer partner and external reimbursements; related lists are capped at 200.", external_exports.object({ transactionId: id }).strict(), (args) => repository.getTransaction(args.transactionId));

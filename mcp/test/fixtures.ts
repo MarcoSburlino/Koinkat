@@ -5,15 +5,15 @@ import { join } from 'node:path';
 import { ReadDatabase } from '../src/database.js';
 import { FinanceRepository } from '../src/repository.js';
 
-/** Only synthetic data. SQL files are unmodified copies of Koinkat v16's migrations. */
+/** Only synthetic data. SQL files are unmodified copies of Koinkat v17's migrations. */
 export function createSyntheticDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA foreign_keys=ON');
   const schema = (name: string) => readFileSync(new URL(`../../src/db/${name}`, import.meta.url), 'utf8');
   db.exec(schema('schema-v2.sql'));
-  for (let version = 3; version <= 16; version++) db.exec(schema(`migration-v${version}.sql`));
+  for (let version = 3; version <= 17; version++) db.exec(schema(`migration-v${version}.sql`));
   db.exec(`CREATE TABLE _sqlx_migrations (version BIGINT PRIMARY KEY, success BOOLEAN);
-    INSERT INTO _sqlx_migrations VALUES (16, 1)`);
+    INSERT INTO _sqlx_migrations VALUES (17, 1)`);
 
   function insert(table: string, data: Record<string, SQLInputValue>) {
     const columns = Object.keys(data);
