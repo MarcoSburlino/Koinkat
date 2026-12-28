@@ -1,4 +1,5 @@
 import { format, subDays, addDays, parseISO } from 'date-fns';
+import { incrementalBookedFrom } from '../domain/sync-window';
 import { getDb, withTransaction, type DbExecutor } from '../db/database';
 import { dec, qCent, rateToStorage, tryConvertWithRate } from '../domain/money';
 import * as ebService from './enable-banking-service';
@@ -762,7 +763,7 @@ export async function syncTransactions(
     ? format(subDays(today, 180), 'yyyy-MM-dd')
     : la.sync_start_date ?? format(subDays(today, 180), 'yyyy-MM-dd');
   const bookedFrom = la.last_synced_at
-    ? format(subDays(parseISO(la.last_synced_at), 1), 'yyyy-MM-dd')
+    ? incrementalBookedFrom(la.last_synced_at, effectiveFloor, today)
     : effectiveFloor;
 
   // Pending window: a fixed recent slice, independent of the booked floor,

@@ -6,6 +6,21 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-28
+
+### Fixed
+- Transactions that a bank lists late are no longer missed. Some banks add
+  the money to your balance at once but list the transaction days later with
+  an earlier booking date, for example over a public holiday. A sync now looks
+  14 days behind the previous one instead of 1. Transactions you already have
+  are recognised and skipped. If you deleted an imported transaction from the
+  last 14 days, the next sync can bring it back.
+
+### Security
+- Updated bundled libraries with published advisories: React Router 7.18.8,
+  hono 4.13.28, cross-spawn 7.1.2, serde_json 1.0.157, url 2.5.9 and
+  cookie 0.18.4.
+
 ## [2.1.0] - 2026-12-13
 
 ### Added
